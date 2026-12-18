@@ -1,12 +1,13 @@
 import os
 import urllib.request
 import torch
+import tiktoken
 from model import MiniGPT
 
 # --- Hyperparameters ---
 BATCH_SIZE = 32
-BLOCK_SIZE = 128      # Context length
-MAX_ITERS = 3000      # Training steps
+BLOCK_SIZE = 128      # Now 128 BPE tokens (~500 characters of context)
+MAX_ITERS = 3000
 EVAL_INTERVAL = 300
 EVAL_ITERS = 50
 LEARNING_RATE = 3e-4
@@ -14,13 +15,14 @@ N_EMBD = 128
 N_HEAD = 4
 N_LAYER = 4
 DROPOUT = 0.1
+ENCODING_NAME = "gpt2"
 DATA_FILE = "input.txt"
-CHECKPOINT_FILE = "checkpoint.pt"
+CHECKPOINT_FILE = "checkpoint_bpe.pt"
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 torch.manual_seed(42)
 
-# --- 1. Load or Download Dataset (Tiny Shakespeare) ---
+# --- 1. Load or Download Dataset ---
 if not os.path.exists(DATA_FILE):
     print("Downloading Tiny Shakespeare dataset...")
     url = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
@@ -29,16 +31,11 @@ if not os.path.exists(DATA_FILE):
 with open(DATA_FILE, "r", encoding="utf-8") as f:
     text = f.read()
 
-# --- 2. Character-Level Tokenizer ---
-chars = sorted(list(set(text)))
-vocab_size = len(chars)
-stoi = {ch: i for i, ch in enumerate(chars)}
-itos = {i: ch for i, ch in enumerate(chars)}
+# --- 2. BPE Tokenizer (tiktoken) ---
+enc = tiktoken.get_encoding(ENCODING_NAME)
+vocab_size = enc.n_vocab
 
-encode = lambda s: [stoi[c] for c in s]
-decode = lambda l: "".join([itos[i] for i in l])
-
-data = torch.tensor(encode(text), dtype=torch.long)
+data = torch.tensor(enc.encode(text), dtype=torch.long)
 n = int(0.9 * len(data))
 train_data = data[:n]
 val_data = data[n:]
@@ -81,7 +78,7 @@ model = MiniGPT(**config).to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
 
 param_count = sum(p.numel() for p in model.parameters()) / 1e6
-print(f"Training on {device} | Parameters: {param_count:.2f}M | Vocab size: {vocab_size}")
+print(f"Training on {device} | Parameters: {param_count:.2f}M | Vocab: {vocab_size} ({ENCODING_NAME})")
 
 # --- 4. Training Loop ---
 for step in range(MAX_ITERS + 1):
@@ -99,8 +96,7 @@ for step in range(MAX_ITERS + 1):
 checkpoint = {
     "model_state_dict": model.state_dict(),
     "config": config,
-    "stoi": stoi,
-    "itos": itos,
+    "encoding_name": ENCODING_NAME,
 }
 torch.save(checkpoint, CHECKPOINT_FILE)
 print(f"Model saved to {CHECKPOINT_FILE}")

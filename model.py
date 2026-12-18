@@ -98,7 +98,9 @@ class MiniGPT(nn.Module):
             *[Block(n_embd, n_head, block_size, dropout) for _ in range(n_layer)]
         )
         self.ln_f = nn.LayerNorm(n_embd)
-        self.lm_head = nn.Linear(n_embd, vocab_size)
+        self.lm_head = nn.Linear(n_embd, vocab_size, bias=False)
+        # Weight tying: share token embedding and output projection weights
+        self.token_embedding_table.weight = self.lm_head.weight
 
         self.apply(self._init_weights)
 
